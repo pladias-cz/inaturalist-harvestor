@@ -19,6 +19,14 @@ everything in the curl verbatim.
 
 Usage:
     python scripts/probe_api.py [--per-page N] [--show-secrets]
+
+bez souhlasu
+obscured = https://www.inaturalist.org/observations/294852673
+
+se souhlasem
+private = https://www.inaturalist.org/observations/281053764
+obscured = https://www.inaturalist.org/observations/281053911
+
 """
 
 from __future__ import annotations
