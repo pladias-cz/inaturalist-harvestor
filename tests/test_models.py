@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from inaturalist_harvestor.models import (
     ColResolution,
+    effective_location,
     is_location_public,
     ColUsage,
     Observation,
@@ -44,6 +45,68 @@ class ParseLocationTest(unittest.TestCase):
 
     def test_invalid(self):
         self.assertEqual(parse_location("not,a,location"), (None, None))
+
+
+class EffectiveLocationTest(unittest.TestCase):
+
+    def test_open_observation_uses_the_public_location(self):
+        for geoprivacy in (None, "", "open"):
+            with self.subTest(geoprivacy=geoprivacy):
+                self.assertEqual(
+                    effective_location(
+                        {
+                            "geoprivacy": geoprivacy,
+                            "location": "50.1,14.5",
+                        }
+                    ),
+                    (50.1, 14.5),
+                )
+
+    def test_hidden_observation_uses_the_private_location(self):
+        # The public location of an obscured observation is randomised
+        # and the one of a private observation is missing, so the real
+        # coordinates come from the curator-only field.
+        for geoprivacy in ("obscured", "private", "Obscured"):
+            with self.subTest(geoprivacy=geoprivacy):
+                self.assertEqual(
+                    effective_location(
+                        {
+                            "geoprivacy": geoprivacy,
+                            "location": "50.0,14.0",
+                            "private_location": "50.1,14.1",
+                        }
+                    ),
+                    (50.1, 14.1),
+                )
+
+    def test_hidden_without_the_private_location_is_not_located(self):
+        # The API omits private_location when the observer did not
+        # grant the curator coordinate access: the randomised public
+        # coordinates must never be mistaken for the real ones.
+        for private_location in (None, ""):
+            with self.subTest(private_location=private_location):
+                self.assertEqual(
+                    effective_location(
+                        {
+                            "geoprivacy": "obscured",
+                            "location": "50.1,14.5",
+                            "private_location": private_location,
+                        }
+                    ),
+                    (None, None),
+                )
+
+    def test_missing_location(self):
+        self.assertEqual(
+            effective_location({"geoprivacy": None}), (None, None)
+        )
+
+        self.assertEqual(
+            effective_location(
+                {"geoprivacy": "private", "location": "50.1,14.5"}
+            ),
+            (None, None),
+        )
 
 
 class ObservationTest(unittest.TestCase):
@@ -107,6 +170,57 @@ class ObservationTest(unittest.TestCase):
     def test_is_location_public_is_case_insensitive(self):
         self.assertFalse(is_location_public("Obscured"))
         self.assertTrue(is_location_public("OPEN"))
+
+    def test_obscured_observation_keeps_the_real_coordinates(self):
+        # The point the public response carries is randomised, so the
+        # record stores the curator-only coordinates instead - while
+        # staying invisible to public renderings.
+        observation = Observation.from_api(
+            {
+                **self.PAYLOAD,
+                "geoprivacy": "obscured",
+                "location": "50.0,14.0",
+                "private_location": "50.1,14.1",
+            }
+        )
+
+        self.assertEqual(observation.latitude, 50.1)
+        self.assertEqual(observation.longitude, 14.1)
+        self.assertTrue(observation.is_located)
+        self.assertFalse(observation.location_visibility)
+
+    def test_private_observation_keeps_the_real_coordinates(self):
+        # A private observation publishes no coordinates at all, so
+        # the curator-only ones are the only ones we can harvest.
+        observation = Observation.from_api(
+            {
+                **self.PAYLOAD,
+                "geoprivacy": "private",
+                "location": None,
+                "private_location": "50.2,14.2",
+            }
+        )
+
+        self.assertEqual(observation.latitude, 50.2)
+        self.assertEqual(observation.longitude, 14.2)
+        self.assertTrue(observation.is_located)
+        self.assertFalse(observation.location_visibility)
+
+    def test_hidden_observation_without_access_is_not_located(self):
+        # The observer did not grant the curator coordinate access, so
+        # private_location is absent from the payload and the record
+        # has to stay without a location rather than taking the
+        # randomised public one.
+        for geoprivacy in ("obscured", "private"):
+            with self.subTest(geoprivacy=geoprivacy):
+                observation = Observation.from_api(
+                    {**self.PAYLOAD, "geoprivacy": geoprivacy}
+                )
+
+                self.assertIsNone(observation.latitude)
+                self.assertIsNone(observation.longitude)
+                self.assertFalse(observation.is_located)
+                self.assertFalse(observation.location_visibility)
 
     def test_from_api_without_taxon(self):
         observation = Observation.from_api(

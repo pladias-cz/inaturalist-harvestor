@@ -11,6 +11,7 @@ They need a PostgreSQL with PostGIS which is safe to wipe, because the
 import os
 import re
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Sequence
@@ -122,7 +123,10 @@ class ObservationRepositoryTest(unittest.TestCase):
                            last_seen_in_project,
                            updated_at,
                            quality_grade,
-                           location_visibility
+                           location_visibility,
+                           latitude,
+                           longitude,
+                           geom IS NULL AS geom_missing
                     FROM {RECORDS_TABLE}
                     WHERE id = %s
                     """,
@@ -139,6 +143,9 @@ class ObservationRepositoryTest(unittest.TestCase):
                     "updated_at",
                     "quality_grade",
                     "location_visibility",
+                    "latitude",
+                    "longitude",
+                    "geom_missing",
                 ),
                 row,
             )
@@ -204,6 +211,41 @@ class ObservationRepositoryTest(unittest.TestCase):
         self.assertTrue(
             self.fetch_row(1)["location_visibility"]
         )
+
+    def test_lost_coordinate_access_clears_the_location(self):
+        # The observer withdrew the curator coordinate access: the
+        # record loses its location, it must never fall back to the
+        # randomised point the public response carries.
+        first_sync = datetime.now(timezone.utc) - timedelta(hours=3)
+        second_sync = datetime.now(timezone.utc) - timedelta(hours=2)
+        third_sync = datetime.now(timezone.utc) - timedelta(hours=1)
+
+        hidden = replace(
+            make_observation(1),
+            latitude=None,
+            longitude=None,
+            location_visibility=False,
+        )
+
+        self.save_batch([make_observation(1)], first_sync)
+        self.save_batch([hidden], second_sync)
+
+        row = self.fetch_row(1)
+        self.assertIsNone(row["latitude"])
+        self.assertIsNone(row["longitude"])
+        self.assertTrue(row["geom_missing"])
+        self.assertFalse(row["location_visibility"])
+        # An observation without a location is still in the project.
+        self.assertTrue(row["in_project"])
+
+        # The observer granted the access again.
+        self.save_batch([make_observation(1)], third_sync)
+
+        row = self.fetch_row(1)
+        self.assertEqual(row["latitude"], 50.1)
+        self.assertEqual(row["longitude"], 14.5)
+        self.assertFalse(row["geom_missing"])
+        self.assertTrue(row["location_visibility"])
 
     def test_removal_pass_keeps_observed_and_flags_absent(self):
         old_sync = datetime.now(timezone.utc) - timedelta(hours=2)

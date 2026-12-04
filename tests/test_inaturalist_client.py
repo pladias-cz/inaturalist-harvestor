@@ -154,6 +154,46 @@ class IterObservationBatchesTest(unittest.TestCase):
             "geoprivacy:!t", http.requests[0]["params"]["fields"]
         )
 
+    def test_private_location_is_part_of_the_projection(self):
+        # The real coordinates of obscured and private observations
+        # come in private_location only; the GeoJSON and ordinate
+        # spellings of both are duplicates which are not requested.
+        client, http = self.make_client([page([], 0)])
+
+        list(client.iter_observation_batches())
+
+        fields = http.requests[0]["params"]["fields"]
+
+        self.assertIn("location:!t", fields)
+        self.assertIn("private_location:!t", fields)
+        self.assertNotIn("geojson", fields)
+        self.assertNotIn("latitude:!t", fields)
+
+    def test_hidden_observations_are_harvested_without_a_location(self):
+        # An obscured observation whose real coordinates we are not
+        # granted stays in the feed, just without a location; the
+        # randomised public one must not be used for it.
+        client, _ = self.make_client(
+            [
+                {
+                    "total_results": 1,
+                    "results": [
+                        {
+                            "id": 1,
+                            "geoprivacy": "obscured",
+                            "location": "50.0,14.0",
+                        }
+                    ],
+                }
+            ]
+        )
+
+        batches = list(client.iter_observation_batches())
+
+        self.assertEqual([len(batch) for batch in batches], [1])
+        self.assertFalse(batches[0][0].is_located)
+        self.assertFalse(batches[0][0].location_visibility)
+
     def test_stuck_cursor_raises(self):
         # Pages fill the requested page size (2) so the loop keeps
         # paginating; the second page fails to advance the cursor.

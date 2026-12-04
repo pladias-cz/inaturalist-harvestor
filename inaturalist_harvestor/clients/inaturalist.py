@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from datetime import datetime
-from typing import Iterator
+from typing import Iterator, Sequence
 
 from ..config import InaturalistSettings
 from ..http import HttpClient
@@ -18,16 +18,46 @@ logger = logging.getLogger(__name__)
 MAX_PER_PAGE = 200
 
 # The projection of observation fields we request from the API.
+# ``location`` holds the public (randomised when the observation is
+# obscured, missing when it is private) coordinates and
+# ``private_location`` the real ones, handed out to project curators
+# only - models.effective_location picks between the two. The GeoJSON
+# and ordinate flavours of both are left out as duplicates.
 OBSERVATION_FIELDS = (
     "("
     "id:!t,observed_on:!t,created_at:!t,updated_at:!t,species_guess:!t,"
     "taxon:(id:!t,name:!t,rank:!t),"
     "user:(id:!t,login:!t),"
-    "latitude:!t,longitude:!t,positional_accuracy:!t,quality_grade:!t,"
-    "geojson:(point:!t),private_geojson:(point:!t),"
+    "positional_accuracy:!t,quality_grade:!t,"
     "location:!t,private_location:!t,geoprivacy:!t"
     ")"
 )
+
+
+def log_unlocated(
+    observations: Sequence[Observation], page_last_id: int
+) -> None:
+    """Report the observations of a page we could not locate.
+
+    Those are hidden observations whose observer never granted the
+    curator coordinate access, plus observations without any
+    geographic data: all of them are stored without a location.
+    """
+    unlocated = [
+        str(observation.id)
+        for observation in observations
+        if not observation.is_located
+    ]
+
+    if not unlocated:
+        return
+
+    logger.info(
+        "%d observations up to id %s are stored without a location: %s",
+        len(unlocated),
+        page_last_id,
+        ", ".join(unlocated[:10]),
+    )
 
 
 class InaturalistAuthenticationError(RuntimeError):
@@ -146,10 +176,15 @@ class InaturalistClient:
             if not results:
                 break
 
-            yield [Observation.from_api(item) for item in results]
+            observations = [
+                Observation.from_api(item) for item in results
+            ]
+            yield observations
 
             imported += len(results)
             page_last_id = results[-1]["id"]
+
+            log_unlocated(observations, page_last_id)
 
             logger.info(
                 "Imported %s / %s — last id %s",
