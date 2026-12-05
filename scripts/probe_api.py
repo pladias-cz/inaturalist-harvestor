@@ -56,8 +56,7 @@ OBSERVATION_FIELDS = (
     "id:!t,observed_on:!t,created_at:!t,updated_at:!t,species_guess:!t,"
     "taxon:(id:!t,name:!t,rank:!t),"
     "user:(id:!t,login:!t),"
-    "latitude:!t,longitude:!t,positional_accuracy:!t,quality_grade:!t,"
-    "geojson:(point:!t),private_geojson:(point:!t),"
+    "positional_accuracy:!t,quality_grade:!t,"
     "location:!t,private_location:!t,geoprivacy:!t"
     ")"
 )

@@ -68,21 +68,39 @@ All settings come from environment variables (see `sample.env`):
 
 ### Location visibility
 
-`location_visibility` records whether iNaturalist publishes the
-coordinates of an observation: it is `false` when the observer set
-the geoprivacy of the observation to `obscured` (the API then
-returns randomised coordinates) or to `private` (it returns no
-coordinates at all), and `true` otherwise. Public renderings must
-use the coordinates of rows with `location_visibility = true` only
-and present the remaining ones as records without a location;
-internal renderings may use all of them.
+iNaturalist distinguishes three geoprivacies: an `open` observation
+publishes its coordinates, an `obscured` one publishes a randomised
+point (the real one is displaced by up to ~10 km) and a `private` one
+publishes nothing. Project curators see the real coordinates of the
+latter two in the `private_location` field of the API response, but
+only for observers who granted them that access.
+
+The harvestor stores the coordinates it is allowed to see: the public
+ones for an open observation, the curator-only `private_location` for
+an obscured or private one (`models.effective_location`).
+`location_visibility` records which of the two cases a row is - it is
+`true` for public coordinates and `false` for curator-only ones.
+Public renderings must use the coordinates of rows with
+`location_visibility = true` only and present the remaining ones as
+records without a location; internal renderings may use all of them.
+
+Observers may change their mind and the import follows: every record
+is rewritten from the current payload whenever the import sees it, so
+a withdrawn permission clears `latitude`, `longitude` and `geom` back
+to `NULL` and a granted one fills them in again. Note that the daily
+import enumerates newly created observations only, so a change made
+on an older one is picked up by the next full synchronization.
+
+A hidden observation whose coordinates we are not granted is stored
+without a location, never with the randomised public point, and every
+run reports how many records that affected. Note that the API reports
+the accuracy the observer entered even when it withholds the point
+itself, so `positional_accuracy` describes a location the row does not
+have whenever `latitude` is `NULL`.
 
 The flag is refreshed with every upsert, so a full import backfills
 rows harvested before the column existed (they keep its `false`
-default until then). Note that the API reports the accuracy the
-observer entered even for obscured observations, while the point
-itself is displaced by up to ~10 km, so `positional_accuracy` is
-not a lower bound of the error there.
+default until then).
 
 After the import, every taxon in state `pending` is resolved against
 ChecklistBank: the iNaturalist taxon is looked up in the iNaturalist

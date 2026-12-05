@@ -51,7 +51,16 @@ _UPSERT_SQL = f"""
         %(user_login)s,
         %(latitude)s,
         %(longitude)s,
-        ST_SetSRID(ST_MakePoint(%(longitude)s, %(latitude)s), 4326),
+        -- An observation whose real coordinates we may not see is
+        -- stored without a location, so the geometry must not be
+        -- built from coordinates which are not there. The cast gives
+        -- the NULL check a type the server can resolve here.
+        CASE
+            WHEN %(latitude)s::float8 IS NULL
+              OR %(longitude)s::float8 IS NULL
+            THEN NULL
+            ELSE ST_SetSRID(ST_MakePoint(%(longitude)s, %(latitude)s), 4326)
+        END,
         %(positional_accuracy)s,
         %(quality_grade)s,
         %(species_guess)s,

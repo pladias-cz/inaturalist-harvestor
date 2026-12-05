@@ -125,14 +125,30 @@ class ObservationImportService:
     ) -> int:
         """Store the harvested observations, return their count."""
         harvested = 0
+        unlocated = 0
 
         for batch in self._client.iter_observation_batches(
             created_after=created_after
         ):
             self._save_batch(batch)
             harvested += len(batch)
+            unlocated += sum(
+                1 for observation in batch if not observation.is_located
+            )
 
         logger.info("Harvested %d observations.", harvested)
+
+        # A growing share of them means the harvesting account is not
+        # a curator of the project, or its observers do not grant it
+        # the curator coordinate access.
+        if unlocated:
+            logger.info(
+                "%d of them are stored without a location: their "
+                "observer hides it without granting the curator "
+                "coordinate access, or entered no coordinates.",
+                unlocated,
+            )
+
         return harvested
 
     def _save_batch(

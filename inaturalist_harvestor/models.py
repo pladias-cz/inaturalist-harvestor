@@ -37,6 +37,16 @@ def parse_location(
 HIDDEN_LOCATION_GEOPRIVACY = frozenset({"obscured", "private"})
 
 
+def is_hidden_location(geoprivacy: str | None) -> bool:
+    """Whether iNaturalist keeps an observation away from the public.
+
+    Hidden observations do have usable coordinates for project
+    curators, just not in the fields the public response is built
+    from.
+    """
+    return (geoprivacy or "").lower() in HIDDEN_LOCATION_GEOPRIVACY
+
+
 def is_location_public(geoprivacy: str | None) -> bool:
     """Whether the location of an observation may be shown publicly.
 
@@ -44,7 +54,26 @@ def is_location_public(geoprivacy: str | None) -> bool:
     public interface renders coordinates of visible records only,
     the internal one renders all of them.
     """
-    return (geoprivacy or "").lower() not in HIDDEN_LOCATION_GEOPRIVACY
+    return not is_hidden_location(geoprivacy)
+
+
+def effective_location(
+    payload: Mapping[str, Any],
+) -> tuple[float | None, float | None]:
+    """The coordinates to store for a raw observation payload.
+
+    Public observations publish their coordinates in ``location``.
+    Hidden ones do not: ``location`` of an obscured observation is a
+    randomised point and ``location`` of a private one is missing, so
+    both are read from ``private_location``, the field the API gives
+    to project curators instead. The API leaves that one out when the
+    observer did not grant the curator coordinate access, and the
+    observation is then stored without a location.
+    """
+    if is_hidden_location(payload.get("geoprivacy")):
+        return parse_location(payload.get("private_location"))
+
+    return parse_location(payload.get("location"))
 
 
 @dataclass(frozen=True)
@@ -92,11 +121,16 @@ class Observation:
     location_visibility: bool
     data: Mapping[str, Any]
 
+    @property
+    def is_located(self) -> bool:
+        """Whether the API let us store usable coordinates for it."""
+        return self.latitude is not None and self.longitude is not None
+
     @classmethod
     def from_api(cls, payload: Mapping[str, Any]) -> "Observation":
         taxon_payload = payload.get("taxon") or None
         user_payload = payload.get("user") or {}
-        latitude, longitude = parse_location(payload.get("location"))
+        latitude, longitude = effective_location(payload)
 
         return cls(
             id=payload["id"],
