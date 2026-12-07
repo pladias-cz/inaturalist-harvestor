@@ -68,18 +68,46 @@ All settings come from environment variables (see `sample.env`):
 
 ### Location visibility
 
-iNaturalist distinguishes three geoprivacies: an `open` observation
-publishes its coordinates, an `obscured` one publishes a randomised
-point (the real one is displaced by up to ~10 km) and a `private` one
-publishes nothing. Project curators see the real coordinates of the
-latter two in the `private_location` field of the API response, but
-only for observers who granted them that access.
+Two geoprivacies hide the coordinates of an observation, and each of
+them replaces the real point in the response with a randomised one
+(`obscured`, displaced by up to ~10 km) or with nothing at all
+(`private`):
+
+* `geoprivacy` is what the observer chose for the observation.
+* `taxon_geoprivacy` is what iNaturalist enforces for the taxon: a
+  threatened species is hidden whatever its observer chose, so an
+  observation can publish a randomised point while its own
+  `geoprivacy` reads `open`.
+
+Trusted project curators see the real coordinates of all of them in
+the `private_location` field of the API response, but only for
+observers who granted them that access.
 
 The harvestor stores the coordinates it is allowed to see: the public
-ones for an open observation, the curator-only `private_location` for
-an obscured or private one (`models.effective_location`).
-`location_visibility` records which of the two cases a row is - it is
-`true` for public coordinates and `false` for curator-only ones.
+`location` when neither geoprivacy hides anything, the curator-only
+`private_location` otherwise (`models.effective_location`). It never
+stores the randomised point.
+
+`location_visibility` answers a separate question: whether a location
+may be shown freely. It is `true` only when neither geoprivacy hides
+the point, i.e. when the coordinates the row stores are the ones the
+observation publishes itself:
+
+| observer | taxon | `private_location` | stored location | `location_visibility` |
+|---|---|---|---|---|
+| `open` / absent | `open` / absent | any | `location` | `true` |
+| `open` / absent | `obscured` / `private` | present | `private_location` | `false` |
+| `open` / absent | `obscured` / `private` | missing | none | `false` |
+| `obscured` / `private` | any | present | `private_location` | `false` |
+| `obscured` / `private` | any | missing | none | `false` |
+
+Whatever hides the point - the observer or a threatened taxon - the
+real coordinates reach us in the curator-only `private_location`,
+which entrusts the harvestor with the record but does not release the
+point: such rows are usable internally and hidden publicly. (An
+observation which hides nothing but carries no coordinates at all is
+`true` as well - there is simply no location to render.)
+
 Public renderings must use the coordinates of rows with
 `location_visibility = true` only and present the remaining ones as
 records without a location; internal renderings may use all of them.
@@ -100,7 +128,10 @@ have whenever `latitude` is `NULL`.
 
 The flag is refreshed with every upsert, so a full import backfills
 rows harvested before the column existed (they keep its `false`
-default until then).
+default until then) and corrects the rows harvested before
+`taxon_geoprivacy` was requested - those know nothing about the taxon
+geoprivacy and so hold the randomised point of an obscured taxon as if
+it were a real, visible location.
 
 After the import, every taxon in state `pending` is resolved against
 ChecklistBank: the iNaturalist taxon is looked up in the iNaturalist

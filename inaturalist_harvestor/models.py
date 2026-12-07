@@ -29,32 +29,64 @@ def parse_location(
         return None, None
 
 
-# Geoprivacies under which iNaturalist does not publish a publicly
-# visible location: "obscured" replaces the coordinates with a
-# randomised ones, "private" withholds them entirely. Any other
-# value - in practice a missing one, which is the "open" default -
-# leaves the location public.
+# Geoprivacies which hide the real coordinates of a record:
+# "obscured" replaces them with randomised ones, "private" withholds
+# them entirely. Any other value - in practice a missing one, which is
+# the "open" default - leaves the location public.
 HIDDEN_LOCATION_GEOPRIVACY = frozenset({"obscured", "private"})
 
 
-def is_hidden_location(geoprivacy: str | None) -> bool:
-    """Whether iNaturalist keeps an observation away from the public.
+def is_hidden_geoprivacy(geoprivacy: str | None) -> bool:
+    """Whether a geoprivacy value hides the real coordinates.
 
-    Hidden observations do have usable coordinates for project
-    curators, just not in the fields the public response is built
-    from.
+    Records with a hidden location do have usable coordinates for
+    project curators, just not in the field the public response is
+    built from.
     """
     return (geoprivacy or "").lower() in HIDDEN_LOCATION_GEOPRIVACY
 
 
-def is_location_public(geoprivacy: str | None) -> bool:
-    """Whether the location of an observation may be shown publicly.
+def hides_own_location(payload: Mapping[str, Any]) -> bool:
+    """Whether the observer hid the location of their observation."""
+    return is_hidden_geoprivacy(payload.get("geoprivacy"))
+
+
+def hides_taxon_location(payload: Mapping[str, Any]) -> bool:
+    """Whether the taxon hides the location of the observation.
+
+    A threatened taxon is obscured by iNaturalist whatever the
+    observer chose, so ``geoprivacy`` keeps reading "open" while
+    ``location`` carries a randomised point (or none at all for a
+    "private" taxon).
+    """
+    return is_hidden_geoprivacy(payload.get("taxon_geoprivacy"))
+
+
+def hides_location(payload: Mapping[str, Any]) -> bool:
+    """Whether the response publishes anything but real coordinates.
+
+    Both geoprivacies hide them the same way: whichever of the two is
+    imposed, ``location`` is a randomised point or missing.
+    """
+    return hides_own_location(payload) or hides_taxon_location(payload)
+
+
+def is_location_public(payload: Mapping[str, Any]) -> bool:
+    """Whether the location of an observation may be shown freely.
 
     The derived flag is stored as ``location_visibility``: the
     public interface renders coordinates of visible records only,
     the internal one renders all of them.
+
+    A location is public only when neither geoprivacy hides it, so a
+    visible row is one whose stored coordinates are those the
+    observation publishes itself. Whichever of the two hides the
+    point - the observer or the taxon - the real coordinates reach us
+    in the curator-only ``private_location`` at most, which entrusts
+    us with the record but does not release the point, so the row
+    stays hidden.
     """
-    return not is_hidden_location(geoprivacy)
+    return not hides_location(payload)
 
 
 def effective_location(
@@ -62,15 +94,16 @@ def effective_location(
 ) -> tuple[float | None, float | None]:
     """The coordinates to store for a raw observation payload.
 
-    Public observations publish their coordinates in ``location``.
-    Hidden ones do not: ``location`` of an obscured observation is a
-    randomised point and ``location`` of a private one is missing, so
-    both are read from ``private_location``, the field the API gives
-    to project curators instead. The API leaves that one out when the
-    observer did not grant the curator coordinate access, and the
-    observation is then stored without a location.
+    Observations which hide nothing publish their coordinates in
+    ``location``. Hidden ones do not, whichever geoprivacy hides
+    them: the field carries a randomised point for an obscured
+    observation and nothing for a private one, so the real
+    coordinates are read from ``private_location``, the field the API
+    gives to project curators instead. The API leaves that one out
+    when the observer did not grant the curator coordinate access,
+    and the observation is then stored without a location.
     """
-    if is_hidden_location(payload.get("geoprivacy")):
+    if hides_location(payload):
         return parse_location(payload.get("private_location"))
 
     return parse_location(payload.get("location"))
@@ -150,9 +183,7 @@ class Observation:
             positional_accuracy=payload.get("positional_accuracy"),
             quality_grade=payload.get("quality_grade"),
             species_guess=payload.get("species_guess"),
-            location_visibility=is_location_public(
-                payload.get("geoprivacy")
-            ),
+            location_visibility=is_location_public(payload),
             data=payload,
         )
 

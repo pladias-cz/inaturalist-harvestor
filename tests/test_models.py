@@ -108,6 +108,58 @@ class EffectiveLocationTest(unittest.TestCase):
             (None, None),
         )
 
+    def test_hidden_taxon_uses_the_private_location(self):
+        # A threatened taxon is obscured whatever the observer chose,
+        # so the observation reads as open while its public point is
+        # randomised (or, for a private taxon, missing): the real
+        # coordinates come from the curator-only field either way.
+        for taxon_geoprivacy in ("obscured", "private", "Obscured"):
+            with self.subTest(taxon_geoprivacy=taxon_geoprivacy):
+                self.assertEqual(
+                    effective_location(
+                        {
+                            "geoprivacy": "open",
+                            "taxon_geoprivacy": taxon_geoprivacy,
+                            "location": "50.0,14.0",
+                            "private_location": "50.1,14.1",
+                        }
+                    ),
+                    (50.1, 14.1),
+                )
+
+    def test_hidden_taxon_without_the_private_location_is_unlocated(self):
+        # Without the curator coordinate access the taxon-obscured
+        # observation leaves us the randomised point alone, which is
+        # no location to store.
+        for taxon_geoprivacy in ("obscured", "private"):
+            with self.subTest(taxon_geoprivacy=taxon_geoprivacy):
+                self.assertEqual(
+                    effective_location(
+                        {
+                            "geoprivacy": None,
+                            "taxon_geoprivacy": taxon_geoprivacy,
+                            "location": "50.1,14.5",
+                        }
+                    ),
+                    (None, None),
+                )
+
+    def test_open_taxon_ignores_the_private_location(self):
+        # The curator-only field is what we fall back to, never what we
+        # prefer: an observation which hides nothing keeps publishing
+        # its own coordinates.
+        self.assertEqual(
+            effective_location(
+                {
+                    "geoprivacy": "open",
+                    "taxon_geoprivacy": "open",
+                    "location": "50.1,14.5",
+                    "private_location": "50.2,14.2",
+                }
+            ),
+            (50.1, 14.5),
+        )
+
 
 class ObservationTest(unittest.TestCase):
 
@@ -168,8 +220,81 @@ class ObservationTest(unittest.TestCase):
                 self.assertFalse(observation.location_visibility)
 
     def test_is_location_public_is_case_insensitive(self):
-        self.assertFalse(is_location_public("Obscured"))
-        self.assertTrue(is_location_public("OPEN"))
+        self.assertFalse(
+            is_location_public({"geoprivacy": "Obscured"})
+        )
+        self.assertTrue(is_location_public({"geoprivacy": "OPEN"}))
+        self.assertFalse(
+            is_location_public({"taxon_geoprivacy": "Obscured"})
+        )
+        self.assertTrue(
+            is_location_public({"taxon_geoprivacy": "OPEN"})
+        )
+
+    def test_obscured_taxon_with_access_keeps_the_real_coordinates(self):
+        # The observer published openly and only the threatened taxon
+        # hides the point: the trust which hands its coordinates to
+        # the project curators makes them storable, not publishable.
+        for taxon_geoprivacy in ("obscured", "private"):
+            with self.subTest(taxon_geoprivacy=taxon_geoprivacy):
+                observation = Observation.from_api(
+                    {
+                        **self.PAYLOAD,
+                        "taxon_geoprivacy": taxon_geoprivacy,
+                        "location": "50.0,14.0",
+                        "private_location": "50.1,14.1",
+                    }
+                )
+
+                self.assertEqual(observation.latitude, 50.1)
+                self.assertEqual(observation.longitude, 14.1)
+                self.assertTrue(observation.is_located)
+                self.assertFalse(observation.location_visibility)
+
+    def test_obscured_taxon_without_access_is_not_public(self):
+        # Without the curator coordinate access all we hold is the
+        # randomised point, and even that would only misplace the
+        # observation, not publish it.
+        for taxon_geoprivacy in ("obscured", "private"):
+            with self.subTest(taxon_geoprivacy=taxon_geoprivacy):
+                observation = Observation.from_api(
+                    {
+                        **self.PAYLOAD,
+                        "taxon_geoprivacy": taxon_geoprivacy,
+                    }
+                )
+
+                self.assertIsNone(observation.latitude)
+                self.assertIsNone(observation.longitude)
+                self.assertFalse(observation.is_located)
+                self.assertFalse(observation.location_visibility)
+
+    def test_the_two_geoprivacies_hide_the_location_alike(self):
+        # Whether the observer or the taxon hides the point makes no
+        # difference: the curator coordinates are stored whenever we
+        # are granted them, and nothing is published in either case.
+        for geoprivacy, taxon_geoprivacy in (
+            ("obscured", None),
+            ("obscured", "obscured"),
+            (None, "obscured"),
+        ):
+            with self.subTest(
+                geoprivacy=geoprivacy,
+                taxon_geoprivacy=taxon_geoprivacy,
+            ):
+                observation = Observation.from_api(
+                    {
+                        **self.PAYLOAD,
+                        "geoprivacy": geoprivacy,
+                        "taxon_geoprivacy": taxon_geoprivacy,
+                        "location": "50.0,14.0",
+                        "private_location": "50.1,14.1",
+                    }
+                )
+
+                self.assertEqual(observation.latitude, 50.1)
+                self.assertTrue(observation.is_located)
+                self.assertFalse(observation.location_visibility)
 
     def test_obscured_observation_keeps_the_real_coordinates(self):
         # The point the public response carries is randomised, so the
@@ -221,6 +346,17 @@ class ObservationTest(unittest.TestCase):
                 self.assertIsNone(observation.longitude)
                 self.assertFalse(observation.is_located)
                 self.assertFalse(observation.location_visibility)
+
+    def test_taxon_geoprivacy_is_kept_in_the_payload(self):
+        # The raw payload reaches the database, so the second
+        # geoprivacy stays inspectable there.
+        observation = Observation.from_api(
+            {**self.PAYLOAD, "taxon_geoprivacy": "obscured"}
+        )
+
+        self.assertEqual(
+            observation.data["taxon_geoprivacy"], "obscured"
+        )
 
     def test_from_api_without_taxon(self):
         observation = Observation.from_api(

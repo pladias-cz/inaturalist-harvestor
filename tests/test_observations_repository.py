@@ -185,7 +185,7 @@ class ObservationRepositoryTest(unittest.TestCase):
 
     def test_location_visibility_is_stored(self):
         # A public location is stored as visible, an obscured or
-        # private one (derived from geoprivacy) as hidden.
+        # private one (derived from either geoprivacy) as hidden.
         self.save_batch(
             [
                 make_observation(1),

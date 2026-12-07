@@ -143,9 +143,10 @@ class ObservationImportService:
         # the curator coordinate access.
         if unlocated:
             logger.info(
-                "%d of them are stored without a location: their "
-                "observer hides it without granting the curator "
-                "coordinate access, or entered no coordinates.",
+                "%d of them are stored without a location: they hide "
+                "their own location or the one of their taxon without "
+                "granting the curator coordinate access, or they carry "
+                "no coordinates at all.",
                 unlocated,
             )
 

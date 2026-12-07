@@ -18,18 +18,23 @@ logger = logging.getLogger(__name__)
 MAX_PER_PAGE = 200
 
 # The projection of observation fields we request from the API.
-# ``location`` holds the public (randomised when the observation is
-# obscured, missing when it is private) coordinates and
-# ``private_location`` the real ones, handed out to project curators
-# only - models.effective_location picks between the two. The GeoJSON
-# and ordinate flavours of both are left out as duplicates.
+# ``location`` holds the public coordinates (randomised when the
+# observation is obscured, missing when it is private or when the
+# taxon hides them) and ``private_location`` the real ones, handed out
+# to trusted project curators only - models.effective_location picks
+# between the two. Both geoprivacies have to be requested: a
+# threatened taxon obscures the location of an observation whose own
+# ``geoprivacy`` reads "open", and that is visible in
+# ``taxon_geoprivacy`` only. The GeoJSON and ordinate flavours of the
+# coordinates are left out as duplicates.
 OBSERVATION_FIELDS = (
     "("
     "id:!t,observed_on:!t,created_at:!t,updated_at:!t,species_guess:!t,"
     "taxon:(id:!t,name:!t,rank:!t),"
     "user:(id:!t,login:!t),"
     "positional_accuracy:!t,quality_grade:!t,"
-    "location:!t,private_location:!t,geoprivacy:!t"
+    "location:!t,private_location:!t,"
+    "geoprivacy:!t,taxon_geoprivacy:!t"
     ")"
 )
 
@@ -39,9 +44,10 @@ def log_unlocated(
 ) -> None:
     """Report the observations of a page we could not locate.
 
-    Those are hidden observations whose observer never granted the
-    curator coordinate access, plus observations without any
-    geographic data: all of them are stored without a location.
+    Those are observations whose own or whose taxon geoprivacy hides
+    the location while their observer never granted the curator
+    coordinate access, plus observations without any geographic data:
+    all of them are stored without a location.
     """
     unlocated = [
         str(observation.id)

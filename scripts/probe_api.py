@@ -57,7 +57,8 @@ OBSERVATION_FIELDS = (
     "taxon:(id:!t,name:!t,rank:!t),"
     "user:(id:!t,login:!t),"
     "positional_accuracy:!t,quality_grade:!t,"
-    "location:!t,private_location:!t,geoprivacy:!t"
+    "location:!t,private_location:!t,"
+    "geoprivacy:!t,taxon_geoprivacy:!t"
     ")"
 )
 

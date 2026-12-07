@@ -154,6 +154,20 @@ class IterObservationBatchesTest(unittest.TestCase):
             "geoprivacy:!t", http.requests[0]["params"]["fields"]
         )
 
+    def test_taxon_geoprivacy_is_part_of_the_projection(self):
+        # A threatened taxon obscures the location of an observation
+        # which is open by itself, and that shows in
+        # taxon_geoprivacy only: without it the randomised point would
+        # be stored as a real one.
+        client, http = self.make_client([page([], 0)])
+
+        list(client.iter_observation_batches())
+
+        self.assertIn(
+            "taxon_geoprivacy:!t",
+            http.requests[0]["params"]["fields"],
+        )
+
     def test_private_location_is_part_of_the_projection(self):
         # The real coordinates of obscured and private observations
         # come in private_location only; the GeoJSON and ordinate
@@ -173,6 +187,40 @@ class IterObservationBatchesTest(unittest.TestCase):
         # An obscured observation whose real coordinates we are not
         # granted stays in the feed, just without a location; the
         # randomised public one must not be used for it.
+        for geoprivacy, taxon_geoprivacy in (
+            ("obscured", None),
+            (None, "obscured"),
+        ):
+            with self.subTest(
+                geoprivacy=geoprivacy,
+                taxon_geoprivacy=taxon_geoprivacy,
+            ):
+                client, _ = self.make_client(
+                    [
+                        {
+                            "total_results": 1,
+                            "results": [
+                                {
+                                    "id": 1,
+                                    "geoprivacy": geoprivacy,
+                                    "taxon_geoprivacy": taxon_geoprivacy,
+                                    "location": "50.0,14.0",
+                                }
+                            ],
+                        }
+                    ]
+                )
+
+                batches = list(client.iter_observation_batches())
+
+                self.assertEqual([len(batch) for batch in batches], [1])
+                self.assertFalse(batches[0][0].is_located)
+                self.assertFalse(batches[0][0].location_visibility)
+
+    def test_obscured_taxon_is_harvested_at_its_real_location(self):
+        # The observation is open, the taxon hides it and the observer
+        # trusts the project: the curator coordinates are stored, but
+        # the location stays unpublished.
         client, _ = self.make_client(
             [
                 {
@@ -180,19 +228,21 @@ class IterObservationBatchesTest(unittest.TestCase):
                     "results": [
                         {
                             "id": 1,
-                            "geoprivacy": "obscured",
+                            "geoprivacy": None,
+                            "taxon_geoprivacy": "obscured",
                             "location": "50.0,14.0",
+                            "private_location": "50.1,14.1",
                         }
                     ],
                 }
             ]
         )
 
-        batches = list(client.iter_observation_batches())
+        observation = list(client.iter_observation_batches())[0][0]
 
-        self.assertEqual([len(batch) for batch in batches], [1])
-        self.assertFalse(batches[0][0].is_located)
-        self.assertFalse(batches[0][0].location_visibility)
+        self.assertEqual(observation.latitude, 50.1)
+        self.assertEqual(observation.longitude, 14.1)
+        self.assertFalse(observation.location_visibility)
 
     def test_stuck_cursor_raises(self):
         # Pages fill the requested page size (2) so the loop keeps
