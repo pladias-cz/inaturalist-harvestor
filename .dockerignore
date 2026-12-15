@@ -1,0 +1,16 @@
+# Keep the build context small; the image only needs the package itself.
+.git
+.github
+.idea
+.venv
+.env
+.env.sample
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+README.md
+LICENSE
+structure.sql
+Dockerfile
+.dockerignore

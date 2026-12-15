@@ -11,6 +11,11 @@ docker build . -t harvest
 docker run --env-file .env harvest
 ```
 
+The image is based on `gcr.io/distroless/python3-debian13`, i.e. Debian 13's
+CPython 3.13: it carries the interpreter, the wheels and this package only -
+no shell, no apt, no `pip`, and it runs as `nobody`. Debug it with
+`docker run --rm -it --entrypoint /usr/bin/python3 <image>`.
+
 Or run directly from a checkout:
 
 ```shell
