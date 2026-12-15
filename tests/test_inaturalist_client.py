@@ -131,6 +131,17 @@ class IterObservationBatchesTest(unittest.TestCase):
             http.requests[0]["params"]["created_d1"], "2024-05-01"
         )
 
+    def test_captive_observations_are_filtered_out(self):
+        # Captive/cultivated observations are no occurrence records of
+        # a wild organism, so the harvest asks the API to exclude them.
+        client, http = self.make_client([page([], 0)])
+
+        list(client.iter_observation_batches())
+
+        self.assertEqual(
+            http.requests[0]["params"]["captive"], "false"
+        )
+
     def test_updated_at_is_part_of_the_projection(self):
         # The bookkeeping of observations still present in the project
         # relies on a real updated_at; the v2 API only returns fields

@@ -71,6 +71,15 @@ All settings come from environment variables (see `sample.env`):
   the run enumerated fewer observations than that, which means the
   harvest looks incomplete.
 
+### Harvest filter
+
+Both modes ask the API for the observations of the configured
+project whose `captive` flag is `false`: captive and cultivated
+records (a garden plant, a zoo animal, a herbarium sheet) are not
+occurrences of a wild organism at that place and stay out of the
+dataset. The first full import after the flag was introduced flags
+the captive records it used to import as `in_project = false`.
+
 ### Location visibility
 
 Two geoprivacies hide the coordinates of an observation, and each of

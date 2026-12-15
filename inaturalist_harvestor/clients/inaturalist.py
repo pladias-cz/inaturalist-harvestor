@@ -163,6 +163,9 @@ class InaturalistClient:
                 "id_above": last_id,
                 "order_by": "id",
                 "order": "asc",
+                # Captive/cultivated observations stay
+                # out of the harvested dataset.
+                "captive": "false",
                 "fields": OBSERVATION_FIELDS,
             }
 
